@@ -1,11 +1,16 @@
 import os
 
+from datasets import Dataset
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_community.vectorstores import FAISS
 from langchain.chains import RetrievalQA
 from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_openai import ChatOpenAI
+from ragas import evaluate
+from ragas.embeddings import LangchainEmbeddingsWrapper
+from ragas.llms import LangchainLLMWrapper
+from ragas.metrics.collections import answer_relevancy, context_precision, context_recall, faithfulness
 
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
 CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "500"))
@@ -54,6 +59,39 @@ class RAGPipeline:
             for doc in result["source_documents"]
         })
         return answer, sources
+
+    def evaluate_rag(self, question: str, ground_truth: str = "") -> dict:
+        result = self._qa_chain.invoke({"query": question})
+        answer = result["result"]
+        contexts = [doc.page_content for doc in result["source_documents"]]
+
+        data: dict = {
+            "question": [question],
+            "answer": [answer],
+            "contexts": [contexts],
+        }
+        has_ground_truth = bool(ground_truth and ground_truth.strip())
+        if has_ground_truth:
+            data["ground_truth"] = [ground_truth]
+
+        dataset = Dataset.from_dict(data)
+        llm_wrapper = LangchainLLMWrapper(self._build_llm())
+        emb_wrapper = LangchainEmbeddingsWrapper(self.embeddings)
+
+        metrics = [faithfulness, answer_relevancy, context_precision]
+        if has_ground_truth:
+            metrics.append(context_recall)
+
+        scores = evaluate(dataset, metrics=metrics, llm=llm_wrapper, embeddings=emb_wrapper)
+        row = scores.to_pandas().iloc[0]
+
+        return {
+            "answer": answer,
+            "faithfulness": round(float(row.get("faithfulness", float("nan"))), 4),
+            "answer_relevancy": round(float(row.get("answer_relevancy", float("nan"))), 4),
+            "context_precision": round(float(row.get("context_precision", float("nan"))), 4),
+            **({"context_recall": round(float(row.get("context_recall", float("nan"))), 4)} if has_ground_truth else {}),
+        }
 
     def is_ready(self) -> bool:
         return self._vector_store is not None
