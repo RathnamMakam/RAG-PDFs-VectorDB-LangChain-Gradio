@@ -10,7 +10,7 @@ from langchain_openai import ChatOpenAI
 from ragas import evaluate
 from ragas.embeddings import LangchainEmbeddingsWrapper
 from ragas.llms import LangchainLLMWrapper
-from ragas.metrics.collections import answer_relevancy, context_precision, context_recall, faithfulness
+from ragas.metrics.collections import AnswerRelevancy, ContextPrecision, ContextRecall, Faithfulness
 
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
 CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "500"))
@@ -78,11 +78,15 @@ class RAGPipeline:
         llm_wrapper = LangchainLLMWrapper(self._build_llm())
         emb_wrapper = LangchainEmbeddingsWrapper(self.embeddings)
 
-        metrics = [faithfulness, answer_relevancy, context_precision]
+        metrics = [
+            Faithfulness(llm=llm_wrapper),
+            AnswerRelevancy(llm=llm_wrapper, embeddings=emb_wrapper),
+            ContextPrecision(llm=llm_wrapper),
+        ]
         if has_ground_truth:
-            metrics.append(context_recall)
+            metrics.append(ContextRecall(llm=llm_wrapper))
 
-        scores = evaluate(dataset, metrics=metrics, llm=llm_wrapper, embeddings=emb_wrapper)
+        scores = evaluate(dataset, metrics=metrics)
         row = scores.to_pandas().iloc[0]
 
         return {
