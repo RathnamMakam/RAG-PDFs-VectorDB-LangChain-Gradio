@@ -9,7 +9,7 @@ from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_openai import ChatOpenAI
 from openai import OpenAI as OpenAIClient
 from ragas import evaluate
-from ragas.embeddings import LangchainEmbeddingsWrapper
+from ragas.embeddings.base import embedding_factory as ragas_embedding_factory
 from ragas.llms import llm_factory
 from ragas.metrics.collections import AnswerRelevancy, ContextPrecision, ContextRecall, Faithfulness
 
@@ -78,11 +78,11 @@ class RAGPipeline:
         dataset = Dataset.from_dict(data)
         openai_client = OpenAIClient(base_url=LLAMA_CPP_BASE_URL, api_key="not-needed")
         ragas_llm = llm_factory("gemma", client=openai_client)
-        emb_wrapper = LangchainEmbeddingsWrapper(self.embeddings)
+        ragas_emb = ragas_embedding_factory("huggingface", EMBEDDING_MODEL)
 
         metrics = [
             Faithfulness(llm=ragas_llm),
-            AnswerRelevancy(llm=ragas_llm, embeddings=emb_wrapper),
+            AnswerRelevancy(llm=ragas_llm, embeddings=ragas_emb),
             ContextPrecision(llm=ragas_llm),
         ]
         if has_ground_truth:
