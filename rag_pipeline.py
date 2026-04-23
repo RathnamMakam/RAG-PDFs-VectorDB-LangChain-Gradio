@@ -7,11 +7,13 @@ from langchain.chains import RetrievalQA
 from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_openai import ChatOpenAI
-from openai import OpenAI as OpenAIClient
 from ragas import evaluate
-from ragas.embeddings.base import embedding_factory as ragas_embedding_factory
-from ragas.llms import llm_factory
-from ragas.metrics.collections import AnswerRelevancy, ContextPrecision, ContextRecall, Faithfulness
+from ragas.embeddings import LangchainEmbeddingsWrapper
+from ragas.llms import LangchainLLMWrapper
+from ragas.metrics._answer_relevance import AnswerRelevancy
+from ragas.metrics._context_precision import ContextPrecision
+from ragas.metrics._context_recall import ContextRecall
+from ragas.metrics._faithfulness import Faithfulness
 
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
 CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "500"))
@@ -76,19 +78,14 @@ class RAGPipeline:
             data["ground_truth"] = [ground_truth]
 
         dataset = Dataset.from_dict(data)
-        openai_client = OpenAIClient(base_url=LLAMA_CPP_BASE_URL, api_key="not-needed")
-        ragas_llm = llm_factory("gemma", client=openai_client)
-        ragas_emb = ragas_embedding_factory("huggingface", EMBEDDING_MODEL)
+        ragas_llm = LangchainLLMWrapper(self._build_llm())
+        ragas_emb = LangchainEmbeddingsWrapper(self.embeddings)
 
-        metrics = [
-            Faithfulness(llm=ragas_llm),
-            AnswerRelevancy(llm=ragas_llm, embeddings=ragas_emb),
-            ContextPrecision(llm=ragas_llm),
-        ]
+        metrics = [Faithfulness(), AnswerRelevancy(), ContextPrecision()]
         if has_ground_truth:
-            metrics.append(ContextRecall(llm=ragas_llm))
+            metrics.append(ContextRecall())
 
-        scores = evaluate(dataset, metrics=metrics)
+        scores = evaluate(dataset, metrics=metrics, llm=ragas_llm, embeddings=ragas_emb)
         row = scores.to_pandas().iloc[0]
 
         return {
