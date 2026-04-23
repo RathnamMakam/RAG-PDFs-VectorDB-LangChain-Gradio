@@ -7,9 +7,10 @@ from langchain.chains import RetrievalQA
 from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_openai import ChatOpenAI
+from openai import OpenAI as OpenAIClient
 from ragas import evaluate
 from ragas.embeddings import LangchainEmbeddingsWrapper
-from ragas.llms import LangchainLLMWrapper
+from ragas.llms import llm_factory
 from ragas.metrics.collections import AnswerRelevancy, ContextPrecision, ContextRecall, Faithfulness
 
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
@@ -75,16 +76,17 @@ class RAGPipeline:
             data["ground_truth"] = [ground_truth]
 
         dataset = Dataset.from_dict(data)
-        llm_wrapper = LangchainLLMWrapper(self._build_llm())
+        openai_client = OpenAIClient(base_url=LLAMA_CPP_BASE_URL, api_key="not-needed")
+        ragas_llm = llm_factory("gemma", client=openai_client)
         emb_wrapper = LangchainEmbeddingsWrapper(self.embeddings)
 
         metrics = [
-            Faithfulness(llm=llm_wrapper),
-            AnswerRelevancy(llm=llm_wrapper, embeddings=emb_wrapper),
-            ContextPrecision(llm=llm_wrapper),
+            Faithfulness(llm=ragas_llm),
+            AnswerRelevancy(llm=ragas_llm, embeddings=emb_wrapper),
+            ContextPrecision(llm=ragas_llm),
         ]
         if has_ground_truth:
-            metrics.append(ContextRecall(llm=llm_wrapper))
+            metrics.append(ContextRecall(llm=ragas_llm))
 
         scores = evaluate(dataset, metrics=metrics)
         row = scores.to_pandas().iloc[0]
